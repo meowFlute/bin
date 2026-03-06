@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import subprocess
+import sys
+
+def convert_pdf_to_txt(pdf_path):
+    """
+    Converts a single PDF file to a .txt file using pdftotext.
+    Command: pdftotext -layout -nopgbrk <filename>.pdf <filename>.txt
+    """
+    if not pdf_path.lower().endswith('.pdf'):
+        print(f"Skipping non-pdf file: {pdf_path}")
+        return
+
+    txt_path = os.path.splitext(pdf_path)[0] + '.txt'
+    
+    command = ['pdftotext', '-layout', '-nopgbrk', pdf_path, txt_path]
+    
+    try:
+        print(f"Converting: {pdf_path} -> {txt_path}")
+        subprocess.run(command, check=True)
+    except subprocess.CalledProcessError as e:
+        print(f"Error converting {pdf_path}: {e}", file=sys.stderr)
+    except FileNotFoundError:
+        print("Error: 'pdftotext' command not found. Please install it (usually part of poppler-utils).", file=sys.stderr)
+        sys.exit(1)
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Convert PDF(s) to text using pdftotext with -layout and -nopgbrk flags."
+    )
+    parser.add_argument(
+        "path", 
+        help="Path to a PDF file or a directory containing PDF files."
+    )
+    
+    args = parser.parse_args()
+    
+    if os.path.isfile(args.path):
+        convert_pdf_to_txt(args.path)
+    elif os.path.isdir(args.path):
+        pdf_files = [f for f in os.listdir(args.path) if f.lower().endswith('.pdf')]
+        if not pdf_files:
+            print(f"No PDF files found in directory: {args.path}")
+            return
+        
+        for filename in sorted(pdf_files):
+            full_path = os.path.join(args.path, filename)
+            convert_pdf_to_txt(full_path)
+    else:
+        print(f"Error: Path '{args.path}' not found.", file=sys.stderr)
+        sys.exit(1)
+
+if __name__ == "__main__":
+    main()
