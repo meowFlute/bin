@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Start a new C project from the cs-template repository."""
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+PROFILES = {
+    "embedded": "C99, MISRA C:2012, no dynamic memory, single-threaded",
+    "app": "C17, dynamic memory, single-threaded; sanitizers and Valgrind",
+    "app-mt": "C17, dynamic memory, pthreads; app plus race detectors",
+}
+
+
+def project_name(text):
+    # Same rule as the template's setup.sh; checked here too because the name becomes a directory.
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", text):
+        raise argparse.ArgumentTypeError(
+            f"{text!r} may only use letters, digits, '.', '_' and '-', and must start with a letter or digit")
+    return text
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Start a new C project from cs-template: clone it, keep one profile, fill in the project name, "
+                    "and commit the result to a new Git repository.",
+        epilog="profiles:\n" + "\n".join(f"  {name:<10} {text}" for name, text in PROFILES.items())
+               + "\n\nexample:\n  new-c-project app my-tool --check",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("profile", choices=PROFILES, help="kind of project (see below)")
+    parser.add_argument("name", type=project_name, help="project name, also the name of the new directory")
+    parser.add_argument("-d", "--dir", type=Path, default=Path("."), metavar="PARENT",
+                        help="create the project inside PARENT (default: current directory)")
+    parser.add_argument("-t", "--template", default=os.environ.get("CS_TEMPLATE"), metavar="URL",
+                        help="template repository to clone (default: $CS_TEMPLATE)")
+    parser.add_argument("-c", "--check", action="store_true", help="run 'make check' in the new project afterwards")
+    args = parser.parse_args()
+    if not args.template:
+        parser.error("no template repository: set CS_TEMPLATE or pass --template")
+    return args
+
+
+def create(profile, name, parent, template):
+    """Build the project in a temporary directory and move it into place once complete."""
+    dest = parent / name
+    if not parent.is_dir():
+        sys.exit(f"error: {parent} is not a directory")
+    if dest.exists() or dest.is_symlink():
+        sys.exit(f"error: {dest} already exists")
+
+    with tempfile.TemporaryDirectory(prefix=".new-c-project-", dir=parent) as tmp:
+        work = Path(tmp) / name
+        subprocess.run(["git", "clone", "--quiet", "--depth=1", "--", template, str(work)], check=True)
+        subprocess.run(["rm", "-rf", "--", str(work / ".git")], check=True)
+        subprocess.run(["./setup.sh", profile, name], cwd=work, check=True, stdout=subprocess.DEVNULL)
+        work.rename(dest)
+
+    return dest
+
+
+def main():
+    args = parse_args()
+    try:
+        dest = create(args.profile, args.name, args.dir.expanduser().resolve(), args.template)
+        print(f"Created {dest} ({args.profile})")
+        if args.check:
+            subprocess.run(["make", "check"], cwd=dest, check=True)
+    except subprocess.CalledProcessError as err:
+        sys.exit(f"error: command failed with status {err.returncode}: {' '.join(err.cmd)}")
+    except OSError as err:
+        sys.exit(f"error: {err}")
+    except KeyboardInterrupt:
+        sys.exit("interrupted")
+
+
+if __name__ == "__main__":
+    main()
